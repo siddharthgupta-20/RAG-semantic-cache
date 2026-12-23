@@ -186,7 +186,8 @@ def is_answerable(text: str) -> bool:
 
 
 def cited_indices(text: str) -> set[int]:
-    return {int(n) for n in re.findall(r"\[(\d+)\]", text)}
+    """[1], [2][3] and [1, 2] styles."""
+    return {int(n) for g in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", text) for n in g.split(",")}
 
 
 # ---------------- main entry ----------------

@@ -356,8 +356,21 @@ def _source_text(c: dict) -> str:
 
 
 def _sentences(text: str) -> list[str]:
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z(\[])|\n+", text)
-    return [p.strip() for p in parts if len(re.sub(r"\[\d+\]", "", p).strip()) > 15]
+    """Split into sentences; citations written after the period ("... text. [1]") stay with their sentence."""
+    parts = re.split(r"(?<=[.!?])\s*((?:\[[\d,\s]+\])*)\s+(?=[A-Z(])|\n+", text)
+    out, i = [], 0
+    while i < len(parts):  # re.split interleaves captured trailing citations
+        sent = (parts[i] or "") + (" " + parts[i + 1] if i + 1 < len(parts) and parts[i + 1] else "")
+        out.append(sent.strip())
+        i += 2
+    return [p for p in out if len(CITE_RE.sub("", p).strip()) > 15]
+
+
+CITE_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
+
+
+def _cites(s: str) -> list[int]:
+    return [int(n) for g in CITE_RE.findall(s) for n in g.split(",")]
 
 
 def _judge(llm: Ollama, model: str, prompt: str) -> str:
@@ -389,14 +402,14 @@ def cmd_generation(args: argparse.Namespace) -> None:
                     chunks = {c["chunk_id"]: c for c in repo.fetch_chunks(conn, list(by_n.values()))}
                     sents, sup, cited = _sentences(a.text), 0, 0
                     for s in sents:
-                        ns = [int(n) for n in re.findall(r"\[(\d+)\]", s) if int(n) in by_n]
+                        ns = [n for n in _cites(s) if n in by_n]
                         if not ns:
                             continue
                         cited += 1
                         src = "\n\n".join(f"[{n}] {_source_text(chunks[by_n[n]])}" for n in dict.fromkeys(ns)
                                           if by_n[n] in chunks)
                         sup += _judge(llm, args.judge_model, SUPPORT_PROMPT.format(
-                            sources=src, claim=re.sub(r"\[\d+\]", "", s))).startswith("YES")
+                            sources=src, claim=CITE_RE.sub("", s))).startswith("YES")
                     row.update(n_sentences=len(sents), faithfulness=round(sup / len(sents), 3) if sents else 0.0,
                                citation_rate=round(cited / len(sents), 3) if sents else 0.0)
                 if row["expect_answer"]:  # correctness vs reference answer (manual) or gold chunk (golden)
