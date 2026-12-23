@@ -1,0 +1,48 @@
+# ---------- secrets / keys (never commit) ----------
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+*secret*
+*secrets*
+credentials*.json
+service-account*.json
+token.json
+.netrc
+.pypirc
+.claude/settings.local.json
+
+# ---------- Python ----------
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# ---------- large / generated data ----------
+# figures extracted at ingestion + OpenVINO reranker exports (~5 GB); re-created by the pipeline
+rag-semantic-cache/data/
+# source PDFs (third-party papers, ~470 MB); re-download with create_dataset.py
+ai_papers/
+*.zip
+*.log
+# Intel GPU (OpenVINO) compiler dumps
+kernel.errors.txt
+
+# ---------- editor / OS ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

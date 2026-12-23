@@ -1,0 +1,11 @@
+docling>=2.30
+psycopg[binary]>=3.2
+pgvector>=0.3
+numpy
+httpx
+redis>=5.0
+pillow
+pytest
+transformers
+sentence-transformers[openvino]   # reranker on Intel iGPU (RERANKER_DEVICE)
+psycopg-pool

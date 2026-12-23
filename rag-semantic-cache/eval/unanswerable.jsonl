@@ -1,0 +1,20 @@
+{"qid": "u01", "question": "What MMLU score does Gemini Ultra achieve?", "type": "unanswerable", "category": "none"}
+{"qid": "u02", "question": "How does a Kolmogorov-Arnold Network differ from an MLP?", "type": "unanswerable", "category": "none"}
+{"qid": "u03", "question": "What learning rate was used to train Sora?", "type": "unanswerable", "category": "none"}
+{"qid": "u04", "question": "How does AlphaFold 2's Evoformer module work?", "type": "unanswerable", "category": "none"}
+{"qid": "u05", "question": "Who won the 2022 FIFA World Cup?", "type": "unanswerable", "category": "none"}
+{"qid": "u06", "question": "How do I make a sourdough starter?", "type": "unanswerable", "category": "none"}
+{"qid": "u07", "question": "What data was used to train Claude 3 Opus?", "type": "unanswerable", "category": "none"}
+{"qid": "u08", "question": "What is the population of Tokyo?", "type": "unanswerable", "category": "none"}
+{"qid": "u09", "question": "How does Llama 4 Scout support a 10 million token context window?", "type": "unanswerable", "category": "none"}
+{"qid": "u10", "question": "How many parameters does GPT-5 have?", "type": "unanswerable", "category": "none"}
+{"qid": "u11", "question": "How does the anchor-free detection head in YOLOv8 work?", "type": "unanswerable", "category": "none"}
+{"qid": "u12", "question": "What is the time complexity of Dijkstra's algorithm with a Fibonacci heap?", "type": "unanswerable", "category": "none"}
+{"qid": "u13", "question": "What vocabulary size does the Gemma 2 tokenizer use?", "type": "unanswerable", "category": "none"}
+{"qid": "u14", "question": "What optimizer does the Lion paper propose?", "type": "unanswerable", "category": "none"}
+{"qid": "u15", "question": "What is the capital of Australia?", "type": "unanswerable", "category": "none"}
+{"qid": "u16", "question": "How does RetNet's retention mechanism replace attention?", "type": "unanswerable", "category": "none"}
+{"qid": "u17", "question": "What is the surface code threshold in quantum error correction?", "type": "unanswerable", "category": "none"}
+{"qid": "u18", "question": "Which GPUs were used to train Stable Diffusion 3?", "type": "unanswerable", "category": "none"}
+{"qid": "u19", "question": "What does the Phi-3 technical report say about data quality?", "type": "unanswerable", "category": "none"}
+{"qid": "u20", "question": "How does Kubernetes schedule pods onto nodes?", "type": "unanswerable", "category": "none"}
