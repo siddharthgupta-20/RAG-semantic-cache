@@ -61,8 +61,11 @@ CLI: `python -m rag "q" [--category X] [--no-rerank]` | `python -m rag --chat`
 
 ## Eval
 `python -m evaluation ingestion | make-golden --n N | retrieval --note X | history`
-`make-cache-set` + `cache` (offline threshold sweep: hit rate vs false-hit rate, recommends .env values).
-Runs stored in `eval_runs`. Planned: RAGAS for generation.
+`make-golden --per-category N --rewrite` (user-style set), `retrieval --golden a,b --judge` (LLM-judged relevance;
+manual questions scored by paper_hit@5), `generation` (correctness, faithfulness, citation rate, refusals;
+qwen2.5:7b judge; `--resume`), `make-cache-set` + `cache --pairs a,b --same-paper golden files`
+(hit vs false-hit with Wilson 95% bounds, threshold sweep). Runs stored in `eval_runs`.
+Sets in `eval/`: golden (71), golden_v2 (89), manual (35), unanswerable (19), cache_pairs* (90 triples).
 
 ## Hardware / GPU (this machine)
 Intel Iris Xe iGPU only (no CUDA). Ollama ≥0.12 with user env `OLLAMA_VULKAN=1`, `OLLAMA_IGPU_ENABLE=1`
