@@ -51,7 +51,7 @@ class Settings:
     retrieve_fetch: int = int(os.getenv("RETRIEVE_FETCH", "50"))          # per method, before RRF
     rerank_candidates: int = int(os.getenv("RERANK_CANDIDATES", "20"))    # RRF output -> reranker
     context_k: int = int(os.getenv("CONTEXT_K", "5"))                     # chunks sent to the LLM
-    min_answer_conf: float = float(os.getenv("MIN_ANSWER_CONF", "0.05"))  # top rerank score below -> instant "don't know"
+    min_answer_conf: float = float(os.getenv("MIN_ANSWER_CONF", "0.3"))  # top rerank score below -> instant "don't know" (eval: answerable >= 0.397)
     max_linked: int = int(os.getenv("MAX_LINKED", "2"))                   # extra tables/figs via mentions
     max_per_paper: int = int(os.getenv("MAX_PER_PAPER", "0"))             # cap chunks/paper in top-k (0=off)
     reranker_model: str = os.getenv("RERANKER_MODEL", "BAAI/bge-reranker-base")

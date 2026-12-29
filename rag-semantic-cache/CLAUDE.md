@@ -16,7 +16,8 @@ Windows dev machine. Docker Postgres on port **5433** (local Postgres occupies 5
 - ✅ Evaluation (`evaluation.py`) — ingestion report, golden set, retrieval metrics
 - ✅ Semantic cache (`cache.py`) — wired into `rag.answer()` + ingestion invalidation
 - ✅ Query layer (`rag.py`) — rewrite → embed → hybrid → rerank → link tables/figs → LLM/VLM
-- ❌ FastAPI endpoints, generation eval (RAGAS), cache eval
+- ✅ Generation eval (`evaluation generation`: correctness, faithfulness, refusals; LLM judge) + cache eval
+- ❌ FastAPI endpoints
 
 ## Ingestion design (built)
 - scan → registry (`papers` table; dedupe by arXiv id from filename + file hash; status/retries)
@@ -51,10 +52,10 @@ repository.py (schema, registry, writes, search_bm25/vector/hybrid with RRF), pi
 ## Query layer (built: `rag.py`)
 `answer(question, history, category, rerank)` → `Answer(text, sources, answerable, confidence, timings_ms)`
 1. rewrite follow-up → standalone (only with history)  2. embed once (`search_query: `)
-3. hybrid BM25+vector (50 each) → RRF top-20 → bge-reranker-base → top-5 (optional category filter)
+3. hybrid BM25+vector (50 each) → RRF top-20 → bge-reranker-v2-m3 → top-5 (max 3 per paper) (optional category filter)
 4. link: text chunk mentions "Table 2" → add that table/figure chunk (max 2)
 5. prompt with numbered sources (tables = raw markdown); figures in context → PNGs to VLM, else LLM
-6. "I don't know based on the indexed papers." when unsupported; citations [n] tracked
+6. "I don't know based on the indexed papers." when unsupported or top rerank score < MIN_ANSWER_CONF (0.3); citations [n] tracked
 Cache hooks are marked in `answer()` (lookup after embed, store at end if answerable+confident).
 CLI: `python -m rag "q" [--category X] [--no-rerank]` | `python -m rag --chat`
 

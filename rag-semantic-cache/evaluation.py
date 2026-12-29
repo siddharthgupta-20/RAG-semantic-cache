@@ -382,12 +382,24 @@ def cmd_generation(args: argparse.Namespace) -> None:
     import rag
     items = _load_sets(args.sets, args.seed)
     llm, rows = Ollama(), []
+    partial = EVAL_DIR / "generation_partial.jsonl"  # one row per question, so a crash/sleep loses nothing
+    done = {}
+    if args.resume and partial.exists():
+        for line in partial.read_text(encoding="utf-8").splitlines():
+            r = json.loads(line)
+            done[(r["model"], r["set"], r["qid"])] = r
+        print(f"resuming: {len(done)} rows already done")
+    elif partial.exists():
+        partial.unlink()
     with repo.connect() as conn:
         for spec in args.models.split(","):
             llm_m, _, vlm_m = spec.partition("/")
             object.__setattr__(settings, "llm_model", llm_m)        # settings is a frozen dataclass
             object.__setattr__(settings, "vlm_model", vlm_m or settings.vlm_model)
             for i, g in enumerate(items, 1):
+                if (llm_m, g["set"], g["qid"]) in done:
+                    rows.append(done[(llm_m, g["set"], g["qid"])])
+                    continue
                 try:
                     a = rag.answer(g["question"], llm=llm, use_cache=False)
                 except Exception as e:  # one failure must not kill a multi-hour run; counts as not answered
@@ -397,17 +409,15 @@ def cmd_generation(args: argparse.Namespace) -> None:
                        "model": llm_m, "question": g["question"], "answer": a.text, "answered": a.answerable,
                        "expect_answer": g["type"] != "unanswerable", "latency_ms": a.timings_ms.get("total"),
                        "used_model": a.model}
-                if a.answerable:  # faithfulness: every sentence must be supported by the sources it cites
+                if a.answerable:  # faithfulness: each sentence supported by its cited sources (uncited: by any source)
                     by_n = {s["n"]: s["chunk_id"] for s in a.sources}
                     chunks = {c["chunk_id"]: c for c in repo.fetch_chunks(conn, list(by_n.values()))}
                     sents, sup, cited = _sentences(a.text), 0, 0
                     for s in sents:
                         ns = [n for n in _cites(s) if n in by_n]
-                        if not ns:
-                            continue
-                        cited += 1
-                        src = "\n\n".join(f"[{n}] {_source_text(chunks[by_n[n]])}" for n in dict.fromkeys(ns)
-                                          if by_n[n] in chunks)
+                        cited += bool(ns)
+                        src = "\n\n".join(f"[{n}] {_source_text(chunks[by_n[n]])[:2500 if ns else 1200]}"
+                                          for n in (dict.fromkeys(ns) if ns else by_n) if by_n[n] in chunks)
                         sup += _judge(llm, args.judge_model, SUPPORT_PROMPT.format(
                             sources=src, claim=CITE_RE.sub("", s))).startswith("YES")
                     row.update(n_sentences=len(sents), faithfulness=round(sup / len(sents), 3) if sents else 0.0,
@@ -422,6 +432,8 @@ def cmd_generation(args: argparse.Namespace) -> None:
                         q=g["question"], kind=kind, ref=ref, ans=a.text)).split()[0].strip(".:")
                     row.update(grade=grade, correctness=GRADE.get(grade, 0.0))
                 rows.append(row)
+                with partial.open("a", encoding="utf-8") as f:
+                    f.write(json.dumps(row) + "\n")
                 print(f"[{llm_m} {i}/{len(items)}] {g['set']:<14} answered={a.answerable!s:<5} "
                       f"grade={row.get('grade', '-'):<8} faith={row.get('faithfulness', '-')} "
                       f"{row['latency_ms']}ms | {g['question'][:70]}", flush=True)
@@ -627,7 +639,7 @@ def cmd_history(args: argparse.Namespace) -> None:
     for run_id, ts, suite, cfg, met in rows:
         head = f"#{run_id:<4} {ts:%Y-%m-%d %H:%M} {suite:<10} {cfg.get('note') or '':<20}"
         if suite == "retrieval":
-            parts = [f"{m}: hit@5={v['overall']['hit@5']} mrr={v['overall']['mrr']}"
+            parts = [f"{m}: hit@5={v['overall'].get('hit@5', '-')} mrr={v['overall'].get('mrr', '-')} paper_hit@5={v['overall'].get('paper_hit@5', '-')}"
                      for m, v in met["methods"].items()]
             print(head, " | ".join(parts))
         elif suite == "cache":
@@ -671,6 +683,7 @@ def main() -> None:
     ge.add_argument("--judge-model", default="qwen2.5:7b")
     ge.add_argument("--seed", type=int, default=42)
     ge.add_argument("--note", default="")
+    ge.add_argument("--resume", action="store_true", help="skip questions already in eval/generation_partial.jsonl")
     ge.set_defaults(fn=cmd_generation)
 
     cs = sub.add_parser("make-cache-set")

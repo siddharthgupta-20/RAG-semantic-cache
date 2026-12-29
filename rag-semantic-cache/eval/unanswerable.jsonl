@@ -1,4 +1,3 @@
-{"qid": "u01", "question": "What MMLU score does Gemini Ultra achieve?", "type": "unanswerable", "category": "none"}
 {"qid": "u02", "question": "How does a Kolmogorov-Arnold Network differ from an MLP?", "type": "unanswerable", "category": "none"}
 {"qid": "u03", "question": "What learning rate was used to train Sora?", "type": "unanswerable", "category": "none"}
 {"qid": "u04", "question": "How does AlphaFold 2's Evoformer module work?", "type": "unanswerable", "category": "none"}

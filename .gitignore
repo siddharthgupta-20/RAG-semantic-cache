@@ -46,3 +46,6 @@ kernel.errors.txt
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# eval in-progress file
+rag-semantic-cache/eval/generation_partial.jsonl

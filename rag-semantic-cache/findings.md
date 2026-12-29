@@ -1,15 +1,16 @@
 # RAG + Semantic Cache: Evaluation Findings
 
-Run date: 2026-12-22. Corpus: 98 AI research papers in 8 categories (`ai_papers/`).
+Run dates: 2026-12-22 (ingestion, retrieval, cache) and 2026-12-29 (harder retrieval sets, generation, final cache run). Corpus: 98 AI research papers in 8 categories (`ai_papers/`).
 
 ## 1. Summary
 
 - All 98 papers ingested with **0 failures**: 7,436 chunks (text, tables, figures).
 - Retrieval with reranking: **hit@5 0.972, MRR 0.910, nDCG@10 0.926**, and the right paper is in the top 5 for **100%** of questions.
-- Reranking adds +11 pts hit@1 over hybrid search (0.746 -> 0.859).
+- On a harder set of user-style questions (89, less wording shared with the source), the final reranker (bge-reranker-v2-m3) gets **hit@5 0.933, MRR 0.838**; an LLM judge finds a relevant chunk in the top 5 for **97.8%**.
+- Answers (qwen2.5:7b, 95 questions): **92% correctness** on answerable questions (97% on hand-written ones), **faithfulness 0.75**. Raising the "don't know" cutoff to 0.3 lifts correct refusals on out-of-scope questions from 79% to **95%** with no answerable question lost.
 - Reranker latency cut from **9.8 s to 2.9 s** per query (p50) by running it on the Intel Iris Xe iGPU via OpenVINO, with identical quality.
 - Ollama (LLM, VLM, embeddings) now runs **100% on the iGPU** via Vulkan, about 2x faster than CPU for prompt and image processing.
-- Semantic cache: the baseline **failed** (48% false hits: wrong cached answers for questions that differ in one detail). After guard rule fixes plus a 1 s LLM verification step: **0% false hits** on both the tuning set and a hand-written held-out set, with 87-89% paraphrase hit rate. A cache hit answers in about 6 s instead of about 80 s.
+- Semantic cache: the baseline **failed** (48% false hits: wrong cached answers for questions that differ in one detail). After guard rule fixes plus a 1 s LLM verification step: **0% false hits** on both the tuning set and a hand-written held-out set, with 87-89% paraphrase hit rate. On the combined set (90 triples + 150 same-paper pairs): **false hits 4.4%** on one-word near-misses, **0%** on different questions about the same paper, precision 0.95. A cache hit answers in about 6 s instead of about 80 s.
 
 ## 2. Environment
 
@@ -23,7 +24,7 @@ Run date: 2026-12-22. Corpus: 98 AI research papers in 8 categories (`ai_papers/
 | Embeddings | nomic-embed-text (768-dim) |
 | LLM / VLM (answers) | qwen2.5:7b / qwen2.5vl:7b |
 | LLM / VLM (ingestion summaries) | qwen2.5:3b / qwen2.5vl:3b (for speed) |
-| Reranker | BAAI/bge-reranker-base, OpenVINO on the iGPU |
+| Reranker | BAAI/bge-reranker-v2-m3 (was bge-reranker-base), OpenVINO on the iGPU |
 | Parser | Docling (CPU; PyTorch has no Iris Xe support) |
 
 ### GPU benchmarks
@@ -97,11 +98,63 @@ Both retrieved the correct paper, with another relevant chunk ranked first:
 - GPT-4 "response to weapons or illegal requests": expected Table 4; text chunks from the same safety section were returned.
 - "Standard vs CoT prompting for PaLM": expected a text chunk; the matching results tables (Table 6, Table 1) were returned.
 
+### Harder sets (2026-12-22)
+
+The 71-question set shares a lot of wording with its source chunks, so three harder sets were added:
+
+- **golden_v2 (89):** questions generated per category and rewritten in casual user style, with junk chunks (author lists, references, garbled text) filtered out. Mean word overlap with the source chunk is 0.54, against 0.71 for the first set.
+- **manual (35):** hand-written questions, many comparing two papers, scored by "are all expected papers in the top 5" (`paper_hit@5`).
+- **LLM-judged relevance:** qwen2.5:7b marks each top-5 chunk relevant or not, so another chunk that also answers the question is not counted as a miss.
+
+| Set | Reranker | hit@1 | hit@5 | MRR | Other |
+|---|---|---|---|---|---|
+| golden_v2 (89) | base | 0.607 | 0.888 | 0.742 | judged_hit@5 0.978, judged precision@5 0.616 |
+| golden_v2 (89) | **v2-m3** | **0.753** | **0.933** | **0.838** | hit@10 0.955, nDCG 0.867, p50 4.5 s |
+| golden71 | base | 0.859 | 0.972 | 0.910 | |
+| golden71 | v2-m3 | 0.859 | 0.944 | 0.897 | |
+| manual (35) | base | | | | paper_hit@5 0.829 (no cap), 0.971 (cap 3 per paper) |
+| manual (35) | v2-m3 | | | | paper_hit@5 0.914 (cap 3) |
+
+On golden_v2, plain BM25 drops to hit@1 0.517 and vector search (0.674) beats it, as expected for reworded questions. v2-m3 adds +15 pts hit@1 on these questions, so it is the new default, despite a small drop on the easy set and 1.5x the latency.
+
+`MAX_PER_PAPER=3` caps chunks from one paper in the top 5, so comparison questions see both papers: manual paper_hit@5 0.829 -> 0.971 with the base reranker, golden71 unchanged. The 3 remaining manual misses with v2-m3 are batch norm vs layer norm, the GPT-2 tokenizer, and PPO vs DQN.
+
 ### Sanity check (end to end)
 
 "What top-20 retrieval accuracy does DPR reach on Natural Questions?" returned **78.4%** with a citation. This is correct per the DPR paper.
 
-## 5. Semantic cache
+## 5. Generation (answers)
+
+End to end with the cache off (run #21): 40 golden_v2 questions (5 per category), the 35 manual questions with reference answers, and 20 questions the papers cannot answer. Judge: qwen2.5:7b.
+
+- **Correctness:** CORRECT / PARTIAL / WRONG against the reference answer or the gold chunk (1 / 0.5 / 0).
+- **Faithfulness:** share of answer sentences supported by the sources they cite; a sentence with no citation is checked against all retrieved sources.
+- **Citation rate:** share of sentences with a citation.
+- **Correct refusals:** share of unanswerable questions answered with "I don't know".
+
+| Model | Set | Answer rate | Correctness | Strict correct | Faithfulness | Citation rate | p50 |
+|---|---|---|---|---|---|---|---|
+| qwen2.5:7b | golden_v2 (40) | 0.925 (a) | 0.863 | 0.850 | 0.698 | 0.259 | 106 s |
+| qwen2.5:7b | manual (35) | 1.000 | **0.986** | 0.971 | **0.871** | 0.337 | 89 s |
+| qwen2.5:7b | all answerable | 0.960 | **0.920** | 0.907 | **0.746** | 0.277 | 89 s |
+| qwen2.5:3b | golden_v2 (40) | 1.000 | 0.875 | 0.850 | 0.677 | 0.046 | 42 s |
+| qwen2.5:3b | manual (35) | 1.000 | 0.886 | 0.857 | 0.770 | 0.167 | 39 s |
+| qwen2.5:3b | all answerable | 1.000 | 0.880 | 0.853 | 0.682 | 0.096 | 38 s |
+
+(a) 3 of the 40 were Ollama HTTP 500 errors, counted as wrong; without them 7b golden_v2 correctness is about 0.93.
+
+7b is 4 pts more correct overall and 10 pts more correct on the hand-written questions; 3b is 2.3x faster. Both cite too rarely (7b often cites once at the end of a paragraph; 3b almost never).
+
+### Refusing out-of-scope questions
+
+| Setup | 7b correct refusals | 3b correct refusals |
+|---|---|---|
+| Before (`MIN_ANSWER_CONF=0.05`) | 0.789 (15 of 19) | 0.789 |
+| **After (`MIN_ANSWER_CONF=0.3`)** | **0.947 (18 of 19)** | **0.947** |
+
+Both models answered "What is the capital of Australia?" and questions about YOLOv8, RetNet and Gemma 2 from their own knowledge instead of saying "I don't know". The top rerank score separates the two groups well: every answerable question scores at least 0.397, most out-of-scope ones below 0.15. At 0.3 the LLM is skipped for out-of-scope questions (instant answer) and no answerable question is lost. The "after" row is computed from run #21's answers plus the measured scores; the 19 exclude one question that turned out to be answerable (Gemini Ultra's MMLU score is in a Llama 3 table). The one left is Gemma 2's vocabulary size (score 0.40; the model invented "32,000").
+
+## 6. Semantic cache
 
 The cache must reuse an answer for a reworded question (paraphrase: should **hit**) but never for a question whose answer differs (near-miss: should **miss**). Target: false-hit rate at most 2%. A false hit returns a wrong answer, so precision matters more than hit rate.
 
@@ -140,6 +193,18 @@ LLM judge accuracy alone (51 triples): qwen2.5:7b blocks 98.0% of near-misses an
 
 The held-out set shows why verification is needed: word rules alone still let 1 in 3 near-misses through on questions they were not written for.
 
+### Larger combined check (run #22, 2026-12-29)
+
+All 90 triples (tuning + held-out + 39 new reviewed ones) plus 150 pairs of *different* questions about the *same* paper (should miss), from the reviewed golden sets. 95% upper bounds are Wilson intervals.
+
+| Setup | Hit rate | False hit (near-miss) | Same-paper false hit | Precision |
+|---|---|---|---|---|
+| **Guard v2 + verify (final)** | **0.800** | **0.044 (95% at most 0.109)** | **0.000 (95% at most 0.025)** | **0.947** |
+| Rules only | 0.822 | 0.233 (at most 0.331) | 0.007 | 0.779 |
+| No guard | 0.900 | 0.878 (at most 0.930) | 0.013 | 0.506 |
+
+The 4 false hits each change one meaning-bearing word: sample quality -> quantity, sampling temperature -> frequency, all factors -> any factors, DETR better -> worse (arguably the same answer). A stricter verify prompt (list the differences, then decide) blocked 100% of near-misses but kept only 15.6% of paraphrases (base prompt: 92.2% / 97.8%), so the base prompt stays.
+
 ### Live check (Redis, end to end)
 
 | Question | Result | Time |
@@ -148,7 +213,7 @@ The held-out set shows why verification is needed: word rules alone still let 1 
 | Same question, reworded | **L2 hit, verified** (sim 0.899): same answer | **5.8 s** |
 | Same, but English-to-French | Miss (correct), generated: 41.8 BLEU (correct) | 77.0 s |
 
-## 6. Changes made (small, no architecture change)
+## 7. Changes made (small, no architecture change)
 
 | Change | Why |
 |---|---|
@@ -163,13 +228,22 @@ The held-out set shows why verification is needed: word rules alone still let 1 
 | `.env`: `CACHE_HIT_HIGH=0.98`, `CACHE_HIT_LOW=0.88`, `CACHE_MIN_OVERLAP=0.3` | Sweep result at 0 false hits |
 | Ingestion run with 3b models and `--workers 2` | Overlaps Docling (CPU) with LLM work (iGPU) |
 | `.env` created; `sentence-transformers[openvino]` in requirements | Setup |
+| `RERANKER_MODEL=BAAI/bge-reranker-v2-m3` | +15 pts hit@1 on user-style questions |
+| `MAX_PER_PAPER=3`: cap chunks per paper in the top 5 (`rag.diversify`) | Comparison questions need both papers |
+| `num_ctx=8192` on Ollama chat calls (`OLLAMA_NUM_CTX`) | Long prompts failed with HTTP 400 (new Ollama) or were silently cut at 2k tokens (old Ollama) |
+| `MIN_ANSWER_CONF` default 0.05 -> 0.3 | Out-of-scope questions answered from model memory |
+| `rag.cited_indices` reads `[1, 2]` | Citations in that style were ignored |
+| `evaluation`: golden v2 (`--per-category --rewrite`), manual set, LLM-judged relevance, `generation` command, cache same-paper negatives and Wilson bounds | Harder and broader evals |
+| Postgres keepalive + connect timeout in `PG_DSN` | A sleep left an overnight eval hung |
 
-## 7. Caveats and next steps
+## 8. Caveats and next steps
 
-- Golden questions are LLM-generated from the chunks themselves, so they share wording with them (BM25 > vector shows this). The scores are likely **optimistic**; a set of hand-written questions would be a stricter test.
+- The first golden set shares wording with its chunks (BM25 > vector shows this), so its scores are optimistic; golden_v2 and the manual set are the more realistic numbers.
 - With only 1-3 questions in RAG, Other and Reinforcement_Learning, those category numbers are not reliable.
-- The cache sets are small (27 + 24 triples): 0 false hits means the true rate is likely low, not proven zero. The cache eval tests near-misses, not unrelated questions; the LLM check is the safety net there.
+- Cache: on one-word near-misses the true false-hit rate may be up to about 11% (95% bound). Such pairs are rare in real traffic, but where they are common, set `CACHE_HIT_LOW` higher or turn off L2 hits.
 - A rerank in a fresh CLI process takes about 23 s (model load); use `python -m rag --chat` or `--warmup` to keep it loaded (about 3 s per query).
-- Generation quality (faithfulness, answer correctness, e.g. RAGAS) is not evaluated yet.
+- Generation is judged by qwen2.5:7b, which also wrote the 7b answers (possible self-preference). A different judge, or a hand check of a sample, would confirm the numbers.
+- Answers cite too rarely (28% of sentences for 7b). A prompt change could raise it, but it was not tried here (it needs a full generation re-run, about 6 h).
+- The `MIN_ANSWER_CONF=0.3` result is computed, not re-run end to end; the margin to the lowest answerable question (0.397) comes from 75 questions.
 - End-to-end answer latency is dominated by 7b generation on the iGPU (about 7 tok/s); `LLM_MODEL=qwen2.5:3b` roughly halves it.
-- The laptop must stay awake during long runs; a sleep left an eval hung on a dead connection.
+- The laptop must stay awake during long runs. A sleep left an eval hung, and a restart stopped Docker; `evaluation generation --resume` now continues from `eval/generation_partial.jsonl`.
